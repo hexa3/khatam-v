@@ -24,6 +24,9 @@
  *   uio[1]     MOSI            uio[5]  IO3 (held high)
  *   uio[2]     MISO            uio[6]  PSRAM CS
  *   uio[3]     SCK             uio[7]  audio out (PWM)
+ * 
+ * rst_n goes through two flip flops (rst_sync) before it resets anything, so 
+ * the pin only has to reach one flop instead of hundreds
  *
  * While rst_n is low every uio pin is an input, so something else (like the
  * RP2040 on the demo board) can program the flash.
@@ -42,6 +45,13 @@ module tt_um_khatam_v (
     input  wire       rst_n
 );
 
+  // ---------------- reset --------------
+  reg rst_meta, rst_sync;
+  always @(posedge clk) begin
+    rst_meta <= rst_n;
+    rst sync <= rst_meta;
+  end
+
   // ---------------- CPU ----------------
   wire [25:0] mem_addr;
   wire [31:0] mem_wdata;
@@ -53,7 +63,7 @@ module tt_um_khatam_v (
 
   cpu cpu0 (
       .clk      (clk),
-      .rst_n    (rst_n),
+      .rst_n    (rst_sync);
       .mem_addr (mem_addr),
       .mem_wdata(mem_wdata),
       .mem_size (mem_size),
@@ -73,7 +83,7 @@ module tt_um_khatam_v (
 
   qspi spi0 (
       .clk     (clk),
-      .rst_n   (rst_n),
+      .rst_n   (rst_sync);
       .req     (mem_req && !is_io),
       .we      (mem_we),
       .ram     (is_ram),
@@ -90,12 +100,16 @@ module tt_um_khatam_v (
   );
 
   // ---------------- I/O ----------------
+  // io_rdata gets lathced the same clock io done goes high, so the cpi sees a flip flop and io_wr_q goes to the the same gpu and audio the clock after
+  // which is totally fine because the cpu holds the mem_addr or the mem_wdata until it leaves mem
+
   wire io_req = mem_req && is_io;
-  reg  io_done;
-  reg  [31:0] io_rdata;
+  reg io_done;
+  reg io_wr_q;
+  reg [31:0] io_rdata;
+  reg [31:0] io_rdata_q;
   reg  [7:0]  buttons;
   wire io_wr = io_req && mem_we && !io_done;
-
   wire [15:0] frame;
   wire [9:0]  line;
   wire        vblank;
@@ -107,12 +121,15 @@ module tt_um_khatam_v (
   always @(posedge clk) begin
     if (!rst_n) begin
       io_done <= 0;
+      io_wr_q <= 0;
     end else begin
       buttons <= ui_in;
       io_done <= io_req && !io_done;
+      io_wr_q <= io_wr;
+      io_rdata_q <= io_rdata;
     end
   end
-
+.wr     (io_wr_& mem_addr[7:5] != 3'b111),   // everything below 0xE0
   always @(*) begin
     case (mem_addr[7:0])
       8'hC0:   io_rdata = {16'd0, frame};
@@ -125,8 +142,8 @@ module tt_um_khatam_v (
 
   gpu gpu0 (
       .clk    (clk),
-      .rst_n  (rst_n),
-      .wr     (io_wr && mem_addr[7:5] != 3'b111),   // everything below 0xE0
+      .rst_n  (rst_sync),  
+      .wr     (io_wr_q && mem_addr[7:5] != 3'b111),
       .waddr  (mem_addr[7:0]),
       .wdata  (mem_wdata),
       .rgb    (rgb),

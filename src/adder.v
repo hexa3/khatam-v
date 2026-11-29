@@ -1,5 +1,5 @@
 /*
- * 32 bit Kogge-Stone adder
+ * Kogge-Stone adder (32 bits unless you ask for something else)
  *
  * A normal "+" turns into a ripple carry adder, which on GF180 at the slow
  * corner is ~20ns for 32 bits, half the clock. (I tried a carry-select adder
@@ -17,28 +17,32 @@
 
 `default_nettype none
 
-module adder (
-    input  wire [31:0] x,
-    input  wire [31:0] y,
-    input  wire        cin,
-    output wire [31:0] s,
-    output wire        cout
-);
+module adder #(
+  parameter W = 32 
+)(
+  input wire [W-1:0] x,
+  input wire [W-1:0] y,
+  input wire          cin, 
+  output wire [W-1:0] s,
+  output wire         cout
+  );
 
-  wire [31:0] p0 = x ^ y;
+  localparam STEPS = $clog2(W);
 
-  // fold the carry in into bit 0's generate
-  wire [31:0] g0 = (x & y) | {31'd0, p0[0] & cin};
+  wire [W-1:0] p0 = x ^ y;
 
-  wire [31:0] g [0:5];
-  wire [31:0] p [0:5];
+  // fold the carry into bit 0's generate
+  wire [W-1:0] g0 = ( x & y ) | {31'd0, p0[0] & cin};
+
+  wire [W-1:0] g [0:STEPS];
+  wire [W-1:0] p [0:STEPS];
   assign g[0] = g0;
   assign p[0] = p0;
 
   genvar lvl, i;
   generate
-    for (lvl = 0; lvl < 5; lvl = lvl + 1) begin : step
-      for (i = 0; i < 32; i = i + 1) begin : bits
+    for (lvl = 0: lvl < STEPS; lvl = lvl+1) begin : step
+      for (i = 0; i < W; i = i + 1) begin: bits
         if (i >= (1 << lvl)) begin : comb
           assign g[lvl+1][i] = g[lvl][i] | (p[lvl][i] & g[lvl][i - (1 << lvl)]);
           assign p[lvl+1][i] = p[lvl][i] & p[lvl][i - (1 << lvl)];
@@ -50,9 +54,7 @@ module adder (
     end
   endgenerate
 
-  wire [31:0] carry = g[5];   // carry OUT of each bit
-
-  assign s    = p0 ^ {carry[30:0], cin};
-  assign cout = carry[31];
-
+  wire [W-1:0] carry = g[STEPS];
+  assign s = p0 ^ {carry[W-2:0], cin};
+  assign cout = carry[W-1];
 endmodule

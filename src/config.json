@@ -31,6 +31,13 @@
   "//": "https://tinytapeout.com/faq/#how-can-i-map-an-additional-external-clock-to-one-of-the-gpios",
   "CLOCK_PORT": "clk",
 
+  "//": "Don't let the resizer use the dly* delay cells as plain buffers. At the",
+  "//": "slow corner. Each one costs 4 to 7 nanoseconds and the first run put 719 of them in.",
+  "EXTRA_EXCLUDED_CELLS": ["gf180mcu_fd_sc_mcu7t5v0_dly*"],
+
+  "//": "repair timing again after global routing and when the wires are known",
+  "RUN_POST_GRT_RESIZER_TIMING" :1,  
+
   "//": "Configuration docs: https://librelane.readthedocs.io/en/latest/reference/configuration.html",
 
   "//": "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!",
