@@ -100,9 +100,14 @@ module tt_um_khatam_v (
   );
 
   // ---------------- I/O ----------------
+  // reads: io_rdata gets latched the same clock io_done goes high, so the cpu
+  // sees a flip flop. writes: io_wr_q goes to the gpu/audio the clock after,
+  // which is fine because the cpu holds mem_addr/mem_wdata until it leaves MEM
   wire io_req = mem_req && is_io;
-  reg  io_done;
+  reg         io_done;
+  reg         io_wr_q;
   reg  [31:0] io_rdata;
+  reg  [31:0] io_rdata_q;
   reg  [7:0]  buttons;
   wire io_wr = io_req && mem_we && !io_done;
 
@@ -117,9 +122,12 @@ module tt_um_khatam_v (
   always @(posedge clk) begin
     if (!rst_sync) begin
       io_done <= 0;
+      io_wr_q <= 0;
     end else begin
       buttons <= ui_in;
       io_done <= io_req && !io_done;
+      io_wr_q <= io_wr;
+      io_rdata_q <= io_rdata;
     end
   end
 
@@ -136,7 +144,7 @@ module tt_um_khatam_v (
   gpu gpu0 (
       .clk    (clk),
       .rst_n  (rst_sync),
-      .wr     (io_wr && mem_addr[7:5] != 3'b111),   // everything below 0xE0
+      .wr     (io_wr_q && mem_addr[7:5] != 3'b111),   // everything below 0xE0
       .waddr  (mem_addr[7:0]),
       .wdata  (mem_wdata),
       .rgb    (rgb),
@@ -151,14 +159,14 @@ module tt_um_khatam_v (
   audio audio0 (
       .clk  (clk),
       .rst_n(rst_sync),
-      .wr   (io_wr && mem_addr[7:4] == 4'hE),
+      .wr   (io_wr_q && mem_addr[7:4] == 4'hE),
       .waddr(mem_addr[3:0]),
       .wdata(mem_wdata),
       .pwm  (audio_out)
   );
 
-  assign mem_rdata = is_io ? io_rdata : spi_rdata;
-  assign mem_done  = is_io ? io_done  : spi_done;
+  assign mem_rdata = is_io ? io_rdata_q : spi_rdata;
+  assign mem_done  = is_io ? io_done    : spi_done;
 
   // ---------------- pins ----------------
   // TinyVGA pmod: rgb = {R1, R0, G1, G0, B1, B0}
