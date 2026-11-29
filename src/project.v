@@ -25,6 +25,9 @@
  *   uio[2]     MISO            uio[6]  PSRAM CS
  *   uio[3]     SCK             uio[7]  audio out (PWM)
  *
+ * rst_n goes through two flip flops (rst_sync) before it resets anything, so
+ * the pin only has to reach one flop instead of hundreds.
+ *
  * While rst_n is low every uio pin is an input, so something else (like the
  * RP2040 on the demo board) can program the flash.
  */
@@ -42,6 +45,13 @@ module tt_um_khatam_v (
     input  wire       rst_n
 );
 
+  // ---------------- reset --------------
+  reg rst_meta, rst_sync;
+  always @(posedge clk) begin
+    rst_meta <= rst_n;
+    rst_sync <= rst_meta;
+  end
+
   // ---------------- CPU ----------------
   wire [25:0] mem_addr;
   wire [31:0] mem_wdata;
@@ -53,7 +63,7 @@ module tt_um_khatam_v (
 
   cpu cpu0 (
       .clk      (clk),
-      .rst_n    (rst_n),
+      .rst_n    (rst_sync),
       .mem_addr (mem_addr),
       .mem_wdata(mem_wdata),
       .mem_size (mem_size),
@@ -73,7 +83,7 @@ module tt_um_khatam_v (
 
   qspi spi0 (
       .clk     (clk),
-      .rst_n   (rst_n),
+      .rst_n   (rst_sync),
       .req     (mem_req && !is_io),
       .we      (mem_we),
       .ram     (is_ram),
@@ -105,7 +115,7 @@ module tt_um_khatam_v (
   wire        audio_out;
 
   always @(posedge clk) begin
-    if (!rst_n) begin
+    if (!rst_sync) begin
       io_done <= 0;
     end else begin
       buttons <= ui_in;
@@ -125,7 +135,7 @@ module tt_um_khatam_v (
 
   gpu gpu0 (
       .clk    (clk),
-      .rst_n  (rst_n),
+      .rst_n  (rst_sync),
       .wr     (io_wr && mem_addr[7:5] != 3'b111),   // everything below 0xE0
       .waddr  (mem_addr[7:0]),
       .wdata  (mem_wdata),
@@ -140,7 +150,7 @@ module tt_um_khatam_v (
 
   audio audio0 (
       .clk  (clk),
-      .rst_n(rst_n),
+      .rst_n(rst_sync),
       .wr   (io_wr && mem_addr[7:4] == 4'hE),
       .waddr(mem_addr[3:0]),
       .wdata(mem_wdata),
@@ -155,7 +165,8 @@ module tt_um_khatam_v (
   assign uo_out = {hsync, rgb[0], rgb[2], rgb[4], vsync, rgb[1], rgb[3], rgb[5]};
 
   assign uio_out = {audio_out, cs_ram, 1'b1, 1'b1, sck, 1'b0, mosi, cs_flash};
-  assign uio_oe  = rst_n ? 8'b1111_1011 : 8'b0000_0000;
+  // straight off the pin when going into reset, after the sync coming out
+  assign uio_oe  = (rst_n && rst_sync) ? 8'b1111_1011 : 8'b0000_0000;
 
   wire _unused = &{ena, uio_in[7:3], uio_in[1:0], 1'b0};
 
