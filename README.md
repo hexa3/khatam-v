@@ -1,5 +1,7 @@
 # khatam-v
 
+writeup on my website: [sheheryar.xyz/khatam-v](https://sheheryar.xyz/khatam-v/)
+
 a game console on one tiny tapeout chip. khatam is the 8 pointed star in islamic geometry, and the whole screen background is made of them
 
 ## Intro
