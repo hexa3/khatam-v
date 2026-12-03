@@ -1,5 +1,7 @@
 # khatam-v
 
+**[▶ Play Starfall in your browser](https://hexa3.github.io/khatam-v/)**
+
 writeup on my website: [sheheryar.xyz/khatam-v](https://sheheryar.xyz/khatam-v/)
 
 a game console on one tiny tapeout chip. khatam is the 8 pointed star in islamic geometry, and the whole screen background is made of them
@@ -179,6 +181,7 @@ So these are the pins and what they serve as.
 - khatam.h: register names + shape(), bitmap(), background(), wait\_vblank()
 - khatam.c: software divide, memset, memcpy, random(), sound\_off()
 - make = build/starfall.bin. own game: games/mygame.c, make GAME=mygame
+- web/ = the browser player linked at the top. a JS emulator of the same chip (cpu, spi fetch timing, gpu, sound), started from my [chipper](https://github.com/hexa3/chipper) CHIP-8 core. `make web` copies your build into it, or load any .bin on the page
 
 ## Starfall
 

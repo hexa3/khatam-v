@@ -1,0 +1,35 @@
+name: pages
+
+# the browser emulator in web/ -> https://hexa3.github.io/khatam-v/
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', '.github/workflows/pages.yaml']
+  workflow_dispatch:
+
+permissions:
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Test the emulator core
+        run: node web/test.js
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web
+
+      - id: deployment
+        uses: actions/deploy-pages@v5

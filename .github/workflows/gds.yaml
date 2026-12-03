@@ -37,11 +37,5 @@ jobs:
       - name: GL test
         uses: TinyTapeout/tt-gds-action/gl_test@ttgf26c
 
-  viewer:
-    needs: gds
-    runs-on: ubuntu-24.04
-    permissions:
-      pages: write      # to deploy to Pages
-      id-token: write   # to verify the deployment originates from an appropriate source
-    steps:
-      - uses: TinyTapeout/tt-gds-action/viewer@ttgf26c
+  # no viewer job: GitHub Pages serves the web player (pages.yaml) instead.
+  # the 3D viewer link in the README reads gds/khatam-v.oas straight from the repo
