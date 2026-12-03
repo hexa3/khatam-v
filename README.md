@@ -1,14 +1,14 @@
 # khatam-v
 
-**[▶ Play Starfall in your browser](https://hexa3.github.io/khatam-v/)**
+**[▶ Play Starfall in your browser](https://hexa3.github.io/khatam-v/)** · [writeup](https://sheheryar.xyz/khatam-v/) · [3D chip viewer](https://gds-viewer.tinytapeout.com/?pdk=gf180mcuD&model=https%3A%2F%2Fraw.githubusercontent.com%2Fhexa3%2Fkhatam-v%2Fmain%2Fgds%2Fkhatam-v.oas) · [all my projects](https://sheheryar.xyz/projects)
 
 writeup on my website: [sheheryar.xyz/khatam-v](https://sheheryar.xyz/khatam-v/)
 
-a game console on one tiny tapeout chip. khatam is the 8 pointed star in islamic geometry, and the whole screen background is made of them
+a game console on one [tiny tapeout](https://tinytapeout.com/) chip. khatam is the 8 pointed star in islamic geometry, and the whole screen background is made of them
 
 ## Intro
 
-So i made Khatam-V, a game console on one Tiny Tapeout chip. It’s an RISC-V CPU, and it runs C from SPI flash. The gpu is used to draw islamic star patterns and sprites on VGA with absolutely no framebuffer. Khatam-v also has a small sound chip and run starfall. Which runs on both FPGA and simulations.
+So i made Khatam-V, a game console on one Tiny Tapeout chip. It’s an [RISC-V](https://riscv.org/) CPU, and it runs C from SPI flash. The gpu is used to draw islamic star patterns and sprites on VGA with absolutely no framebuffer. Khatam-v also has a small sound chip and run starfall. Which runs on both FPGA and simulations.
 
 The inspo for this project was my mosaic art that i used to do (and still sometimes do), along with some islamic art that ive been getting into lately. Khatam is the 8 pointed star in islamic geometry. And the screen background is made of them.
 
@@ -18,7 +18,7 @@ Also it took me 2 weeks to go from VGA test stripes to a playable game :)
 
 ## FPGA
 
-For the FPGA, its the same verilog, with no changes. Its run on <a href="https://github.com/opilitethesmartdev">opilite</a>’s icepi zero.
+For the FPGA, its the same verilog, with no changes. Its run on <a href="https://github.com/opilitethesmartdev">opilite</a>’s [icepi zero](https://github.com/cheyao/icepi-zero).
 
 Its a 25 MHZ pixel clock with a faster HDMI clock. 2 block RAMS fake the SPI flash and the PSRAM. There is a TMDS encoder which encodes from VGA to HDMI since the board doesnt have VGA.
 
@@ -32,7 +32,7 @@ Theres audio on the header pin (which ill get tested out soon). The sims use the
 
 ## Features
 
-It has a CPU that is RV32E and it uses Zmmul and is multi cycle. It doesn’t have any pipeline and the normal clang complices C.
+It has a CPU that is [RV32E](https://github.com/riscv/riscv-isa-manual) and it uses [Zmmul](https://github.com/riscv/riscv-isa-manual) and is multi cycle. It doesn’t have any pipeline and the normal clang complices C.
 
 for the memory, it code in SPI flash. The RAM is in SPI PSRAM and its on both the QSPI Pmod and it also run code solely and straight from the flash.
 
@@ -40,7 +40,7 @@ For the graphics, its a 640x480 VGA 60hz. And every pixel is calcualted in 1 clo
 
 The sound comes from 2 square voice and one noise voice. With 1 PWM pin.
 
-The game, starfall is around 200 lines of C. and the project takes up 4x2 tiles on GF180. With 25 Mhz with it passing all the 12 TT prechecks
+The game, [starfall](games/starfall.c) is around 200 lines of C. and the project takes up 4x2 tiles on [GF180](https://gf180mcu-pdk.readthedocs.io/). With 25 Mhz with it passing all the 12 TT prechecks
 
 ## To be implemented
 
@@ -52,7 +52,7 @@ Also i need more games :)))
 
 ## CPU
 
-So this is my CPU, in cpu.v. in RV32E there are 15 registers instead of 31 with each register being 32 flip flops.
+So this is my CPU, in [cpu.v](src/cpu.v). in RV32E there are 15 registers instead of 31 with each register being 32 flip flops.
 
 Theres no pipeline beecause the spi fetch is 65 to 130 clocks. And decode + run is around 3-4 clocks. Pipeline would speed up the wrong part. Also the state machine is small and makes timing on slow gf180.
 
@@ -66,7 +66,7 @@ Sub is a + \~b + 1. Equal is (a ^ \~b) all 1s. If its unsigned less than, there 
 
 The ripple carry is half the clock at the slow corner. I tried carry select ut yosys merged it back to ripple.
 
-The kogge stone (which is in adder.v) all carries in 5 steps. Not 32. And d= 1,2,4,8,16. G makes a carry. P passes a carry. A new g is g OR (p AND g from d over). A new p is p AND p from d over. After 5 rounds g is carry out .
+The [kogge stone](https://en.wikipedia.org/wiki/Kogge%E2%80%93Stone_adder) (which is in [adder.v](src/adder.v)) all carries in 5 steps. Not 32. And d= 1,2,4,8,16. G makes a carry. P passes a carry. A new g is g OR (p AND g from d over). A new p is p AND p from d over. After 5 rounds g is carry out .
 
 there is also one right shifter for all the three shifts. Sra fills the sign it. Left shift is flip bits in and out.
 
@@ -84,7 +84,7 @@ Mulh ad mulhsu are unsigned high words, minus b if a is -ve. Minus a if b is -ve
 
 ## Memory over 4 wires
 
-This is all code plus the RAM through the 4 wires. Qspi.v decided the console speed.
+This is all code plus the RAM through the 4 wires. [Qspi.v](src/qspi.v) decided the console speed.
 
 Its a 1 bit SPI on mode zero. SCK is half the clock. The flash and PSRAM are the same commands. 0x03 read. 0x02 write. Its one state machine.
 
@@ -134,7 +134,7 @@ There are 4 shape sprites (square, diamond, star and octagon). And the same dist
 
 ## Sound
 
-Sound is from audio.v. there are 3 voices with 100 flops approx. with 1 pin. There is a prescaler after every 64 clocks. And the noise is a 15 bit LFSR. with NES long noise taps. And the period sets the step speed.
+Sound is from [audio.v](src/audio.v). there are 3 voices with 100 flops approx. with 1 pin. There is a prescaler after every 64 clocks. And the noise is a 15 bit [LFSR](https://en.wikipedia.org/wiki/Linear-feedback_shift_register). with [NES](https://www.nesdev.org/wiki/APU_Noise) long noise taps. And the period sets the step speed.
 
 I included 4 bit volume each, compared to the 6 bit counter it is PWN at a few 100 kHZ which is too high to hear. The RC filter is on pin also.
 
@@ -165,7 +165,7 @@ So the counter really takes period plus 1 ticks. NOTE() rounds down. They almost
 So these are the pins and what they serve as.
 
 - ui[7:0]: 8 buttons (Starfall: left, right, start)
-- uo[7:0]: TinyVGA Pmod
+- uo[7:0]: [TinyVGA Pmod](https://github.com/mole99/tiny-vga)
 - uio[0]: flash CS
 - uio[1], uio[2], uio[3]: MOSI, MISO, SCK
 - uio[4], uio[5]: held high (IO2, IO3)
@@ -176,10 +176,10 @@ So these are the pins and what they serve as.
 ## Software
 
 - game = 1 C file, clang + lld (-march=rv32e\_zmmul -Os), written to flash at 0, no OS
-- crt0.S: stack, copy data flash to PSRAM, clear .bss, call main
-- link.ld: code in flash, variables in RAM, data stored right after code (binary once had a 16 MB hole)
-- khatam.h: register names + shape(), bitmap(), background(), wait\_vblank()
-- khatam.c: software divide, memset, memcpy, random(), sound\_off()
+- [crt0.S](sdk/crt0.S): stack, copy data flash to PSRAM, clear .bss, call main
+- [link.ld](sdk/link.ld): code in flash, variables in RAM, data stored right after code (binary once had a 16 MB hole)
+- [khatam.h](sdk/khatam.h): register names + shape(), bitmap(), background(), wait\_vblank()
+- [khatam.c](sdk/khatam.c): software divide, memset, memcpy, random(), sound\_off()
 - make = build/starfall.bin. own game: games/mygame.c, make GAME=mygame
 - web/ = the browser player linked at the top. a JS emulator of the same chip (cpu, spi fetch timing, gpu, sound), started from my [chipper](https://github.com/hexa3/chipper) CHIP-8 core. `make web` copies your build into it, or load any .bin on the page
 
@@ -191,9 +191,19 @@ Every 10 stars ,you level up. With new patterns, new colours and faster stars. B
 
 catch falling stars with lantern, avoid red octagons
 
+## Web player
+
+u can play starfall without the chip, the FPGA or a simulator: **[play it in ur browser](https://hexa3.github.io/khatam-v/)**.
+
+its in [web/](web/), a JS emulator of the same chip. the cpu, the spi fetch timing, the gpu and the sound chip, all counted in 25 MHz clocks. the core grew out of my [chipper](https://github.com/hexa3/chipper) CHIP-8 emulator. its accurate enough that frame 100 in the browser has the stars and bombs in the same places as frame 99 from the real verilog testbench (the random seed comes from the beam position, so the timing has to be right).
+
+<img src="images/web-player.png" width="700" alt="The Khatam-V web player running Starfall: blue eight-pointed stars on white, a yellow falling star, a lantern at the bottom, and left, start and right buttons">
+
+*starfall in the web player. arrow keys move, enter restarts after a game over. `make web` copies ur own game into it, or load any .bin on the page*
+
 ## ASIC Synthesis
 
-The CI uses Librelane on the GF180. DRC passes with the router taking a few tries. The LVS and antenna passes. In the antenna, the router added diodes. All the 12 prechecks aso pass. And hold pass everywhere.
+The CI uses [Librelane](https://librelane.readthedocs.io/) on the GF180. DRC passes with the router taking a few tries. The LVS and antenna passes. In the antenna, the router added diodes. All the 12 prechecks aso pass. And hold pass everywhere.
 
 Setup passes at typical plus fast. But it fails at slow and hot.
 
@@ -232,3 +242,17 @@ There were a lot more problems i ran into so plz <a href="mailto:hello@sheheryar
 *CLOSE raises CS 1 clock, fresh 0x03 + address, \~2x as long as streamed*
 
 [3D chip viewer](https://gds-viewer.tinytapeout.com/?pdk=gf180mcuD&model=https%3A%2F%2Fraw.githubusercontent.com%2Fhexa3%2Fkhatam-v%2Fmain%2Fgds%2Fkhatam-v.oas)
+
+## Acknowledgments
+
+- [Tiny Tapeout](https://tinytapeout.com/) for the shuttle, the template and the [GF180 actions](https://github.com/TinyTapeout/tt-gds-action)
+- <a href="https://github.com/opilitethesmartdev">opilite</a> for the [icepi zero](https://github.com/cheyao/icepi-zero) the FPGA build runs on
+- [mole99](https://github.com/mole99) for the [TinyVGA](https://github.com/mole99/tiny-vga) and [QSPI](https://github.com/mole99/qspi-pmod) pmods
+
+## Contact
+
+if u have any questions plz <a href="mailto:hello@sheheryar.xyz">email</a> me :)
+
+---
+
+[home](https://sheheryar.xyz) · [all projects](https://sheheryar.xyz/projects) · [repository](https://github.com/hexa3/khatam-v)
