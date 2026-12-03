@@ -5,6 +5,7 @@
 //   qspi.v   1-bit SPI timing, including the "keep CS low and stream" fetch trick
 //   gpu.v    the khatam patterns, shape + bitmap sprites and collisions, raced
 //            against the beam: pixels are drawn up to the clock of every I/O write
+//   audio.v  2 square voices + LFSR noise, mixed like the PWM pin would be
 //
 // Everything is counted in 25 MHz clocks. One frame = 800 x 525 = 420000 clocks.
 'use strict';
@@ -35,6 +36,7 @@ class Khatam {
     this.pixels = new Uint32Array(VIS_W * VIS_H);
     this.onFrame = null;                  // called with pixels at the end of every frame
     this.buttons = 0;
+    this.audioEvents = [];
     this.reset();
   }
 
@@ -56,6 +58,8 @@ class Khatam {
     this.shapes = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, size: 0, shape: 0, on: 0, col: 0 }));
     this.bitmaps = [0, 1].map(() => ({ x: 0, y: 0, scale: 0, on: 0, col: 0, lo: 0, hi: 0 }));
     this.collide = 0;
+    this.audioEvents.length = 0;
+    this.audio = { cycle: 0, p: [0, 0, 0], cnt: [0, 0, 0], sq0: 0, sq1: 0, lfsr: 1, vol: 0, sampleAcc: 0, sampleN: 0, nextSample: 0, dc: 0 };
     this.pixels.fill(0xFF000000);
   }
 
@@ -108,6 +112,7 @@ class Khatam {
 
   ioWrite(a, v, t) {
     a &= 0xFF;
+    if ((a >> 4) === 0xE) { this.audioEvents.push(t, a & 0xC, v); return; }
     if ((a >> 5) === 7) return;
     this.renderTo(t + 1);   // io_wr_q: the gpu sees the write a clock later
     switch (a) {
@@ -375,6 +380,44 @@ class Khatam {
       out[base + h] = PALETTE32[color];
     }
     this.collide = collide;
+  }
+
+  // ---------------- audio ----------------
+  // fill `out` with samples up to clock `t`. clocksPerSample = CLOCK_HZ / sampleRate
+  renderAudio(t, clocksPerSample, out) {
+    const A = this.audio, ev = this.audioEvents;
+    let n = 0, e = 0;
+    // pre == 0 every 64 clocks starting at reset
+    let c = Math.ceil(A.cycle / 64) * 64;
+    for (; c < t; c += 64) {
+      while (e < ev.length && ev[e] <= c) {
+        const reg = ev[e + 1], v = ev[e + 2];
+        if (reg === 0xC) A.vol = v & 0xFFF; else A.p[reg >> 2] = v & 0xFFF;
+        e += 3;
+      }
+      if (A.cnt[0] === 0) { A.cnt[0] = A.p[0]; if (A.p[0]) A.sq0 ^= 1; } else A.cnt[0]--;
+      if (A.cnt[1] === 0) { A.cnt[1] = A.p[1]; if (A.p[1]) A.sq1 ^= 1; } else A.cnt[1]--;
+      if (A.cnt[2] === 0) { A.cnt[2] = A.p[2]; A.lfsr = (((A.lfsr ^ (A.lfsr >> 1)) & 1) << 14) | (A.lfsr >> 1); }
+      else A.cnt[2]--;
+      const mix = (A.sq0 ? A.vol & 15 : 0) + (A.sq1 ? (A.vol >> 4) & 15 : 0) + ((A.lfsr & 1) ? (A.vol >> 8) & 15 : 0);
+      A.sampleAcc += mix; A.sampleN++;
+      if (c >= A.nextSample) {
+        A.nextSample += clocksPerSample;
+        const level = A.sampleAcc / A.sampleN / 64;   // what the RC filter on the pin sees
+        A.sampleAcc = 0; A.sampleN = 0;
+        A.dc += (level - A.dc) * 0.002;               // the coupling cap
+        if (n < out.length) out[n++] = (level - A.dc) * 1.6;
+      }
+    }
+    // anything left over (writes after the last tick) waits for the next call
+    while (e < ev.length && ev[e] <= c) {
+      const reg = ev[e + 1], v = ev[e + 2];
+      if (reg === 0xC) A.vol = v & 0xFFF; else A.p[reg >> 2] = v & 0xFFF;
+      e += 3;
+    }
+    ev.splice(0, e);
+    A.cycle = c;
+    return n;
   }
 }
 
