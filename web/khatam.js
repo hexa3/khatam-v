@@ -3,7 +3,7 @@
 // Follows the Verilog in ../src closely enough to run real flash images:
 //   cpu.v    RV32E + Zmmul, cycle counts per state (FETCH/RS1/RS2/EXEC/MEM/WB/MUL/FIX)
 //   qspi.v   1-bit SPI timing, including the "keep CS low and stream" fetch trick
-//   gpu.v    the khatam patterns, raced
+//   gpu.v    the khatam patterns, shape + bitmap sprites and collisions, raced
 //            against the beam: pixels are drawn up to the clock of every I/O write
 //
 // Everything is counted in 25 MHz clocks. One frame = 800 x 525 = 420000 clocks.
@@ -53,6 +53,9 @@ class Khatam {
     this.pattern = 0; this.cellsize = 0; this.breathe = 1; this.patternOn = 1;
     this.radius = 20; this.scrollX = 0; this.scrollY = 0;
     this.pal = [0b111111, 0b000111, 0b000010, 0b000001, 0b001001];
+    this.shapes = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, size: 0, shape: 0, on: 0, col: 0 }));
+    this.bitmaps = [0, 1].map(() => ({ x: 0, y: 0, scale: 0, on: 0, col: 0, lo: 0, hi: 0 }));
+    this.collide = 0;
     this.pixels.fill(0xFF000000);
   }
 
@@ -97,6 +100,7 @@ class Khatam {
     switch (off & 0xFF) {
       case 0xC0: return Math.floor(t / FRAME_CLKS) & 0xFFFF;
       case 0xC4: { const v = Math.floor(t / LINE_CLKS) % LINES; return (v >= VIS_H ? 0x10000 : 0) | v; }
+      case 0xC8: this.renderTo(t); return this.collide;
       case 0xD0: return this.buttons & 0xFF;
       default: return 0;
     }
@@ -112,6 +116,24 @@ class Khatam {
       case 0x08: this.scrollX = v & 0x3FF; return;
       case 0x0C: this.scrollY = v & 0x3FF; return;
       case 0x10: case 0x14: case 0x18: case 0x1C: case 0x20: this.pal[(a - 0x10) >> 2] = v & 63; return;
+      case 0xC8: this.collide = 0; return;
+    }
+    if ((a >> 6) === 1) {
+      const s = this.shapes[(a >> 4) & 3];
+      switch ((a >> 2) & 3) {
+        case 0: s.x = v & 0x3FF; break;
+        case 1: s.y = v & 0x3FF; break;
+        case 2: s.size = v & 31; s.shape = (v >> 5) & 3; s.on = (v >> 7) & 1; s.col = (v >> 8) & 63; break;
+      }
+    } else if ((a >> 6) === 2) {
+      const b = this.bitmaps[(a >> 5) & 1];
+      switch ((a >> 2) & 7) {
+        case 0: b.x = v & 0x3FF; break;
+        case 1: b.y = v & 0x3FF; break;
+        case 2: b.scale = v & 3; b.on = (v >> 7) & 1; b.col = (v >> 8) & 63; break;
+        case 3: b.lo = v >>> 0; break;
+        case 4: b.hi = v >>> 0; break;
+      }
     }
   }
 
@@ -253,6 +275,27 @@ class Khatam {
     else { py = y & 63; cy = (y >> 6) & 3; }
     const ay = (py & 32) ? (py & 31) : (~py & 31), by_ = ~ay & 31;
 
+    // sprites that touch this line
+    const shapes = [], bms = [];
+    for (let i = 0; i < 4; i++) {
+      const s = this.shapes[i];
+      if (!s.on) continue;
+      const dy = vc - s.y;
+      const ady = dy < 0 ? (~dy & 0x3FF) : dy;
+      if (ady > 31) continue;
+      shapes.push(i);
+    }
+    for (let i = 0; i < 2; i++) {
+      const b = this.bitmaps[i];
+      if (!b.on) continue;
+      const dy = vc - b.y;
+      if (dy < 0) continue;
+      const row = (dy & 0x3FF) >> b.scale;
+      if (row > 7) continue;
+      bms.push([i, ((row < 4 ? b.lo >>> (8 * row) : b.hi >>> (8 * (row - 4))) & 0xFF)]);
+    }
+
+    let collide = this.collide;
     const base = vc * VIS_W;
     for (let h = h0; h < h1; h++) {
       // ---- background ----
@@ -305,8 +348,46 @@ class Khatam {
           default: color = pal[0];
         }
       }
+
+      // ---- sprites, front to back: bitmap 0, bitmap 1, shape 0..3 ----
+      let here = 0, spriteCol = -1;
+      for (let k = 0; k < shapes.length; k++) {
+        const i = shapes[k], s = this.shapes[i];
+        if (inShape(h, vc, s)) { here |= 1 << i; }
+      }
+      for (let k = 3; k >= 0; k--) if (here & (1 << k)) spriteCol = this.shapes[k].col;
+      for (let k = bms.length - 1; k >= 0; k--) {
+        const [i, bits] = bms[k], b = this.bitmaps[i];
+        const dx = h - b.x;
+        if (dx < 0) continue;
+        const col = (dx & 0x3FF) >> b.scale;
+        if (col > 7 || !((bits >> (7 - col)) & 1)) continue;
+        here |= 16 << i;
+      }
+      if (here & 16) spriteCol = this.bitmaps[0].col;
+      else if (here & 32) spriteCol = this.bitmaps[1].col;
+
+      if (here) {
+        if (patOn && kind === LINE) collide |= here;
+        if (here & (here - 1)) collide |= here << 6;
+        color = spriteCol;
+      }
       out[base + h] = PALETTE32[color];
     }
+    this.collide = collide;
+  }
+}
+
+function inShape(h, v, s) {
+  const dx = h - s.x, dy = v - s.y;
+  const adx = dx < 0 ? (~dx & 0x3FF) : dx, ady = dy < 0 ? (~dy & 0x3FF) : dy;
+  if (adx > 31 || ady > 31) return false;
+  const sz = s.size, sum = adx + ady;
+  switch (s.shape) {
+    case 0: return adx <= sz && ady <= sz;
+    case 1: return sum <= sz;
+    case 2: { const q = (sz - (sz >> 2) - (sz >> 4)) & 31; return (adx <= q && ady <= q) || sum <= sz; }
+    default: return adx <= sz && ady <= sz && sum <= diag(sz);
   }
 }
 
