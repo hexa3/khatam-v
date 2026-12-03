@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Khatam-V web player</title>
+<style>
+  :root { --bg:#0e0f12; --panel:#181a1f; --fg:#e8e8e8; --dim:#8a8f98; --accent:#5fa8ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif; }
+  main { max-width:820px; margin:0 auto; padding:24px 16px 40px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:var(--dim); margin:0 0 18px; font-size:14px; }
+  canvas { width:100%; aspect-ratio:4/3; image-rendering:pixelated; background:#000; border-radius:8px; display:block; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:14px 0; }
+  select, button, input[type=file]::file-selector-button {
+    background:var(--panel); color:var(--fg); border:1px solid #2b2e35; border-radius:6px; padding:7px 12px; font:inherit; cursor:pointer;
+  }
+  button:hover, select:hover { border-color:var(--accent); }
+  input[type=file] { color:var(--dim); font-size:13px; max-width:100%; }
+  label { color:var(--dim); font-size:14px; display:flex; align-items:center; gap:6px; }
+  .stats { color:var(--dim); font:12px ui-monospace, monospace; margin-left:auto; }
+  .pad { display:flex; gap:8px; justify-content:center; margin-top:18px; user-select:none; touch-action:none; }
+  .pad button { min-width:84px; height:56px; font-weight:600; }
+  .pad button.down { background:var(--accent); color:#000; }
+  .pad button small { display:block; font-size:10px; color:var(--dim); font-weight:400; }
+  .pad button.down small { color:#000; }
+  footer { color:var(--dim); font-size:13px; margin-top:24px; }
+  a { color:var(--accent); }
+  code { font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Khatam-V</h1>
+  <p class="sub">The Tiny Tapeout game console, emulated in your browser: RV32E CPU, SPI flash timing, the khatam GPU and the sound chip.
+    <code>←</code> <code>→</code> move, <code>Enter</code> starts again after a game over.</p>
+
+  <canvas id="screen" width="640" height="480"></canvas>
+
+  <div class="bar">
+    <select id="romSelect" aria-label="Game">
+      <option value="roms/starfall.bin" selected>Starfall</option>
+    </select>
+    <input type="file" id="romFile" accept=".bin,application/octet-stream" aria-label="Load flash image">
+    <button id="pauseBtn">Pause</button>
+    <button id="resetBtn">Reset</button>
+    <label><input type="checkbox" id="sound" checked> Sound</label>
+    <span class="stats" id="stats"></span>
+  </div>
+
+  <div class="pad" id="pad"></div>
+
+  <footer>
+    Load your own game: <code>make GAME=mygame</code>, then pick <code>build/mygame.bin</code> above.
+    The core grew out of <a href="https://github.com/hexa3/chipper">chipper</a>.
+    <a href="https://github.com/hexa3/khatam-v">Source</a>
+  </footer>
+</main>
+<script src="khatam.js"></script>
+<script>
+'use strict';
+const { Khatam, CLOCK_HZ, FRAME_CLKS, VIS_W, VIS_H } = KV;
+const FRAME_MS = 1000 * FRAME_CLKS / CLOCK_HZ;   // 16.8 ms, 59.5 Hz
+const kv = new Khatam();
+const canvas = document.getElementById('screen');
+const ctx = canvas.getContext('2d');
+const img = ctx.createImageData(VIS_W, VIS_H);
+const img32 = new Uint32Array(img.data.buffer);
+kv.onFrame = px => img32.set(px);
+let paused = false, currentRom = null;
+
+// ---- buttons: ui_in[0] left, [1] right, [2] start, 1-8 on the keyboard for all eight ----
+const KEYMAP = { ArrowLeft:0, KeyA:0, ArrowRight:1, KeyD:1, Enter:2, Space:2 };
+for (let i = 0; i < 8; i++) KEYMAP['Digit' + (i + 1)] = i;
+const held = new Set();
+const padBtns = {};
+const pad = document.getElementById('pad');
+for (const [bit, label, hint] of [[0, '◀', 'ui[0]'], [2, 'Start', 'ui[2]'], [1, '▶', 'ui[1]']]) {
+  const b = document.createElement('button');
+  b.innerHTML = label + '<small>' + hint + '</small>';
+  const set = v => e => { e.preventDefault(); setButton(bit, v, 'pad'); };
+  b.addEventListener('pointerdown', set(1));
+  b.addEventListener('pointerup', set(0));
+  b.addEventListener('pointerleave', set(0));
+  b.addEventListener('pointercancel', set(0));
+  pad.appendChild(b);
+  padBtns[bit] = b;
+}
+function setButton(bit, v, src) {
+  held[v ? 'add' : 'delete'](bit + ':' + src);
+  const on = [...held].some(h => h.startsWith(bit + ':'));
+  kv.buttons = on ? kv.buttons | (1 << bit) : kv.buttons & ~(1 << bit);
+  if (padBtns[bit]) padBtns[bit].classList.toggle('down', on);
+}
+addEventListener('keydown', e => { if (e.code in KEYMAP) { setButton(KEYMAP[e.code], 1, e.code); e.preventDefault(); } });
+addEventListener('keyup',   e => { if (e.code in KEYMAP) { setButton(KEYMAP[e.code], 0, e.code); e.preventDefault(); } });
+addEventListener('blur', () => { held.clear(); for (let i = 0; i < 8; i++) setButton(i, 0, ''); });
+
+// ---- sound: the emulator renders the PWM pin per frame, we queue it up ----
+let audio = null, nextTime = 0, clocksPerSample = 0;
+const chunk = new Float32Array(4096);
+function ensureAudio() {
+  if (audio) return;
+  try {
+    audio = new (window.AudioContext || window.webkitAudioContext)();
+    clocksPerSample = CLOCK_HZ / audio.sampleRate;
+  } catch (_) { audio = null; }
+}
+addEventListener('pointerdown', ensureAudio, { once: true });
+addEventListener('keydown', ensureAudio, { once: true });
+const soundBox = document.getElementById('sound');
+
+function playAudio(end) {
+  if (!audio) { kv.renderAudio(end, CLOCK_HZ / 48000, chunk); return; }
+  const n = kv.renderAudio(end, clocksPerSample, chunk);
+  if (!soundBox.checked || n === 0 || audio.state !== 'running') { if (audio.state === 'suspended') audio.resume(); return; }
+  const now = audio.currentTime;
+  if (nextTime < now + 0.02) nextTime = now + 0.06;   // fell behind, start again a bit ahead
+  if (nextTime > now + 0.25) return;                   // too far ahead, drop this one
+  const buf = audio.createBuffer(1, n, audio.sampleRate);
+  buf.copyToChannel(chunk.subarray(0, n), 0);
+  const src = audio.createBufferSource();
+  src.buffer = buf;
+  src.connect(audio.destination);
+  src.start(nextTime);
+  nextTime += n / audio.sampleRate;
+}
+
+// ---- main loop: fixed 59.5 Hz, same as the VGA timing, independent of the monitor ----
+const stats = document.getElementById('stats');
+let last = performance.now(), acc = 0, statFrames = 0, statInstr = 0, statClk = 0, statT = last;
+function loop(now) {
+  acc += Math.min(now - last, 250); last = now;
+  while (acc >= FRAME_MS) {
+    if (!paused && currentRom) {
+      const i0 = kv.instret, c0 = kv.cycles;
+      playAudio(kv.runFrame());
+      statFrames++; statInstr += kv.instret - i0; statClk += kv.cycles - c0;
+    }
+    acc -= FRAME_MS;
+  }
+  ctx.putImageData(img, 0, 0);
+  if (now - statT > 1000 && statInstr) {
+    stats.textContent = `${(statInstr / statFrames | 0)} instr/frame · CPI ${(statClk / statInstr).toFixed(0)} · frame ${(kv.cycles / FRAME_CLKS | 0)}`;
+    statFrames = statInstr = statClk = 0; statT = now;
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+function load(bytes) { currentRom = bytes; kv.load(bytes); }
+async function loadUrl(url) {
+  const r = await fetch(url);
+  load(new Uint8Array(await r.arrayBuffer()));
+}
+
+document.getElementById('romSelect').addEventListener('change', e => loadUrl(e.target.value));
+document.getElementById('romFile').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (f) load(new Uint8Array(await f.arrayBuffer()));
+});
+const pauseBtn = document.getElementById('pauseBtn');
+pauseBtn.addEventListener('click', () => { paused = !paused; pauseBtn.textContent = paused ? 'Resume' : 'Pause'; });
+document.getElementById('resetBtn').addEventListener('click', () => currentRom && kv.load(currentRom));
+
+loadUrl(document.getElementById('romSelect').value);
+</script>
+</body>
+</html>
