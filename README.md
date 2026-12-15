@@ -8,7 +8,7 @@ a game console on one [tiny tapeout](https://tinytapeout.com/) chip. khatam is t
 
 ## Intro
 
-So i made Khatam-V, a game console on one Tiny Tapeout chip. It’s an [RISC-V](https://riscv.org/) CPU, and it runs C from SPI flash. The gpu is used to draw islamic star patterns and sprites on VGA with absolutely no framebuffer. Khatam-v also has a small sound chip and run starfall. Which runs on both FPGA and simulations.
+So i made Khatam-V, a game console on one Tiny Tapeout chip. It’s a [RISC-V](https://riscv.org/) CPU that runs C straight from SPI flash. The gpu draws islamic star patterns and sprites on VGA with absolutely no framebuffer. Khatam-V also has a small sound chip, and it runs starfall, my game, on both an FPGA and in simulation.
 
 The inspo for this project was my mosaic art that i used to do (and still sometimes do), along with some islamic art that ive been getting into lately. Khatam is the 8 pointed star in islamic geometry. And the screen background is made of them.
 
@@ -18,83 +18,83 @@ Also it took me 2 weeks to go from VGA test stripes to a playable game :)
 
 ## FPGA
 
-For the FPGA, its the same verilog, with no changes. Its run on <a href="https://github.com/opilitethesmartdev">opilite</a>’s [icepi zero](https://github.com/cheyao/icepi-zero).
+For the FPGA, its the same verilog with no changes. It runs on <a href="https://github.com/opilitethesmartdev">opilite</a>’s [icepi zero](https://github.com/cheyao/icepi-zero).
 
-Its a 25 MHZ pixel clock with a faster HDMI clock. 2 block RAMS fake the SPI flash and the PSRAM. There is a TMDS encoder which encodes from VGA to HDMI since the board doesnt have VGA.
+It uses a 25 MHz pixel clock plus a faster clock for HDMI. 2 block RAMs pretend to be the SPI flash and the PSRAM. There is a TMDS encoder that turns the VGA signals into HDMI, since the board doesnt have a VGA port.
 
-the board has 2 buttons. Left and right. Once you die (or if u wanna play the game), you press them both at the same time which restarts it.
+the board has 2 buttons, left and right. Once you die (or if u wanna start a game), you press both at the same time and it restarts.
 
-Theres audio on the header pin (which ill get tested out soon). The sims use the same fake SPI chips btw
+Theres audio on a header pin too (which ill test soon). The sims use the same fake SPI chips btw
 
-<img src="images/starfall-icepi.gif" width="480" alt="Animated capture of Starfall on the Icepi Zero over HDMI">
+<img src="images/starfall-icepi.gif" width="480" alt="starfall on the icepi zero over hdmi">
 
-<img src="images/icepi-photo.jpg" width="800" alt="Phone photo of a monitor showing Starfall running on the Icepi Zero">
+<img src="images/icepi-photo.jpg" width="800" alt="phone pic of my monitor, starfall running on the icepi zero">
 
 ## Features
 
-It has a CPU that is [RV32E](https://github.com/riscv/riscv-isa-manual) and it uses [Zmmul](https://github.com/riscv/riscv-isa-manual) and is multi cycle. It doesn’t have any pipeline and the normal clang complices C.
+It has a [RV32E](https://github.com/riscv/riscv-isa-manual) CPU with [Zmmul](https://github.com/riscv/riscv-isa-manual) (multiply), and it’s multi cycle. It doesn’t have a pipeline, and normal clang compiles C for it.
 
-for the memory, it code in SPI flash. The RAM is in SPI PSRAM and its on both the QSPI Pmod and it also run code solely and straight from the flash.
+for the memory, the code lives in SPI flash and the RAM is SPI PSRAM, both on the QSPI Pmod. The CPU runs code straight from the flash, nothing gets copied first.
 
-For the graphics, its a 640x480 VGA 60hz. And every pixel is calcualted in 1 clock with 4 different star patterns and 4 different shape sprites. There’s also 2 bitmap sprites and hardware collision detection.
+For the graphics, its 640x480 VGA at 60hz. Every pixel is calculated in 1 clock, with 4 different star patterns and 4 different shape sprites. There’s also 2 bitmap sprites and hardware collision detection.
 
-The sound comes from 2 square voice and one noise voice. With 1 PWM pin.
+The sound comes from 2 square wave voices and one noise voice, all mixed onto 1 PWM pin.
 
-The game, [starfall](games/starfall.c) is around 200 lines of C. and the project takes up 4x2 tiles on [GF180](https://gf180mcu-pdk.readthedocs.io/). With 25 Mhz with it passing all the 12 TT prechecks
+The game, [starfall](games/starfall.c), is around 200 lines of C. The project takes up 4x2 tiles on [GF180](https://gf180mcu-pdk.readthedocs.io/), runs at 25 MHz and passes all 12 TT prechecks.
 
 ## To be implemented
 
-I need to fix the timing at the slow corner. It has slow transistors and 125C. With low voltage. Its around 18 MHz instead of 25 and i gotta fix the list in ASIC section.
+I need to fix the timing at the slow corner (slow transistors, 125C and low voltage). There it only makes around 18 MHz instead of 25. More on that in the ASIC section.
 
-I also need faster fetch, quad SPI or small instruction cache works. For now, starfall runs without problem but in the future when i code bigger games, they would face some pretty hefty problem.
+I also need faster fetching, either quad SPI or a small instruction cache. For now starfall runs without problems, but bigger games i code in the future would run into it pretty hard.
 
 Also i need more games :)))
 
 ## CPU
 
-So this is my CPU, in [cpu.v](src/cpu.v). in RV32E there are 15 registers instead of 31 with each register being 32 flip flops.
+So this is my CPU, in [cpu.v](src/cpu.v). RV32E has 15 registers instead of 31, and each register is 32 flip flops.
 
-Theres no pipeline beecause the spi fetch is 65 to 130 clocks. And decode + run is around 3-4 clocks. Pipeline would speed up the wrong part. Also the state machine is small and makes timing on slow gf180.
+Theres no pipeline because an spi fetch takes 65 to 130 clocks, while decode + execute is only around 3-4 clocks. A pipeline would speed up the wrong part. Also a small state machine makes timing on slow gf180 a lot easier.
 
-Theres 8 states. FETCH, RS1, RS2, EXEC, (MEM for loads/stores), (32x MUL + 3x FIX for multiplies), WB, back to FETCH. FETCH waits for instructions. RS1 and RS2 read source regs one at a time. RS2 also picks reg or immediate, and inverts for subtract.
+Theres 8 states. FETCH, RS1, RS2, EXEC, (MEM for loads/stores), (32x MUL + 3x FIX for multiplies), WB, back to FETCH. FETCH waits for the instruction. RS1 and RS2 read the source regs one at a time. RS2 also picks between a reg and the immediate, and inverts it for a subtract.
 
-The EXEC is one adder and one shifter. The result is stored into lo. WB is lo into register file after 1 clock. This is infact on purpose since it makes it so that only 1 flop drives the reg writes. ALU path doesn’t drive all write enales.
+EXEC is one adder and one shifter, and the result goes into lo. WB writes lo into the register file 1 clock later. This is on purpose: only 1 flop ever drives the register writes, so the ALU path never has to reach all the write enables.
 
-The register file takes up around one third of all the flops on the chip. WAYYY more than the whole GPU. there is only 1 read port cuz the with the second, there is a 15 way mux on every operand. Which is not worth it with more than 60 clock fetched.
+The register file takes up around one third of all the flops on the chip. WAYYY more than the whole GPU. There is only 1 read port, because a second one means another 15 way mux on a 32 bit operand. Not worth it when every fetch takes over 60 clocks anyway.
 
-Sub is a + \~b + 1. Equal is (a ^ \~b) all 1s. If its unsigned less than, there is no carry out. If it is signed less than, if the signs differ, a is smaller if it's the negative one. Its a smaller if negative, and otherwise, its an unsigned answer.
+Sub is a + \~b + 1. Equal is when (a ^ \~b) is all 1s. For unsigned less than, a is smaller if there is no carry out (the subtract borrowed). For signed less than, if the signs are different, a is smaller if its the negative one. If the signs are the same, its just the unsigned answer.
 
-The ripple carry is half the clock at the slow corner. I tried carry select ut yosys merged it back to ripple.
+The ripple carry adder takes half the clock at the slow corner. I tried a carry select adder but yosys merged it right back into a ripple.
 
-The [kogge stone](https://en.wikipedia.org/wiki/Kogge%E2%80%93Stone_adder) (which is in [adder.v](src/adder.v)) all carries in 5 steps. Not 32. And d= 1,2,4,8,16. G makes a carry. P passes a carry. A new g is g OR (p AND g from d over). A new p is p AND p from d over. After 5 rounds g is carry out .
+The [kogge stone](https://en.wikipedia.org/wiki/Kogge%E2%80%93Stone_adder) adder (which is in [adder.v](src/adder.v)) works out all the carries in 5 steps, not 32. Each step looks d bits to the right, with d = 1,2,4,8,16. G means this bit makes a carry. P means this bit passes a carry on. The new g is g OR (p AND the g from d bits over). The new p is p AND the p from d bits over. After 5 rounds, g is the carry out of every bit.
 
-there is also one right shifter for all the three shifts. Sra fills the sign it. Left shift is flip bits in and out.
+there is also only one right shifter for all three shifts. For SRA it fills in copies of the sign bit. For a left shift, the bits get flipped around on the way in and flipped back on the way out, so a right shift does the job.
 
-a\*b is a huge multiplier. So its shift and add. Hi + lo is one 64 bit shift reg. Lo starts as a multiplier. For each clock, if lo it 0 equals 1, add a into hi. Shift right. 32 clocks = 64 it answer with the same adder.
+A full a\*b multiplier would be huge. So its shift and add instead. Hi + lo make one 64 bit shift register, and lo starts out holding the multiplier. Every clock, if bit 0 of lo is 1, a gets added into hi, then the whole thing shifts right. After 32 clocks thats the 64 bit answer, using the same adder.
 
-Mulh ad mulhsu are unsigned high words, minus b if a is -ve. Minus a if b is -ve. There are upto 2 extra subtracts.
+Mulh and mulhsu start from the unsigned high word, then fix it up: subtract b if a is negative (mulh, mulhsu), and subtract a if b is negative (mulh only). So upto 2 extra subtracts.
 
-<img src="images/wave_mul.png" width="800" alt="real mulhu from sim. rs2 = 0x0EA0EA0F (clang magic number for x % 560). 32 MUL steps, FIX0 to FIX2, WB. multiplier drains out bottom of lo, answer shifts in top. matched Python">
+<img src="images/wave_mul.png" width="800" alt="real mulhu from sim. rs2 = 0x0EA0EA0F (clang magic number for x % 560). 32 MUL steps, FIX0 to FIX2, WB. multiplier drains out bottom of lo, answer shifts in top. result 0x0067476D, same as Python">
 
-*real mulhu from sim. rs2 = 0x0EA0EA0F (clang magic number for x % 560). 32 MUL steps, FIX0 to FIX2, WB. multiplier drains out bottom of lo, answer shifts in top. matched Python*
+*real mulhu from sim. rs2 = 0x0EA0EA0F (clang magic number for x % 560). 32 MUL steps, FIX0 to FIX2, WB. multiplier drains out bottom of lo, answer shifts in top. result 0x0067476D, same as Python*
 
-<img src="images/cpi.png" width="800" alt="~50% streamed (69 to 72 clocks), ~49% after a branch (133 to 138 clocks), multiply + PSRAM under 1%">
+<img src="images/cpi.png" width="800" alt="starfall on the whole chip in Icarus, 7993 instructions in 839729 clocks, CPI 105.1. 50% streamed (69 to 72 clocks), 48% after a jump (133 to 138 clocks), PSRAM 1.8%, multiply and flash loads 0.2% each">
 
-*\~50% streamed (69 to 72 clocks), \~49% after a branch (133 to 138 clocks), multiply + PSRAM under 1%*
+*starfall on the whole chip in Icarus, 7993 instructions in 839729 clocks, CPI 105.1. 50% streamed (69 to 72 clocks), 48% after a jump (133 to 138 clocks), PSRAM 1.8%, multiply and flash loads 0.2% each*
 
 ## Memory over 4 wires
 
-This is all code plus the RAM through the 4 wires. [Qspi.v](src/qspi.v) decided the console speed.
+All the code plus the RAM go through these 4 wires. [qspi.v](src/qspi.v) decides how fast the console is.
 
-Its a 1 bit SPI on mode zero. SCK is half the clock. The flash and PSRAM are the same commands. 0x03 read. 0x02 write. Its one state machine.
+Its 1 bit SPI in mode zero. SCK is half the clock. The flash and the PSRAM use the same commands, 0x03 read and 0x02 write, so its one state machine for both.
 
-For the transaction, its an 8 it command, a 24 bit address. And data. The MSB is 1st. The bytes come in address order. The IO2 and IO3 are held high (flash write protect plus hold off).
+A transaction is an 8 bit command, a 24 bit address, and then the data. MSB first, and the bytes come in address order. IO2 and IO3 are held high (flash write protect plus hold off).
 
-For the streaming, after flash read CS stays low. And the controller remembers the address. The next address is skip command plus address. It just keep clocking. This gives us around 2x faster fetches.
+For the streaming, CS stays low after a flash read and the controller remembers where it stopped. If the next fetch is at that address, it skips the command plus address and just keeps clocking. This gives us around 2x faster fetches.
 
-Anything else like the jump, psram, and write is in CLOSE state, CS high 1 lock then new command. Io doesnt touch the SPI controller. So the GPU reads dont break the streaming.
+Anything else, like a jump, a psram access or a write, goes through the CLOSE state: CS high for 1 clock, then a new command. IO doesnt touch the SPI controller at all, so talking to the GPU doesnt break the streaming.
 
-The result is a few 100 thousand instructions every second. Which is slow. But its fine for a game that waits for vblank (and some other games im gonna write in the future).
+The result is around 238 thousand instructions every second (about 105 clocks each on average). Which is slow. But its fine for a game that waits for vblank (and some other games im gonna write in the future).
 
 <img src="images/wave_boot.png" width="800" alt="first fetch after reset, Icarus Verilog. 0x03 on MOSI, zero address, data on MISO. first instruction = auipc from &quot;la sp, _stack_top&quot; in startup code">
 
@@ -104,29 +104,27 @@ The result is a few 100 thousand instructions every second. Which is slow. But i
 
 *CS low whole time, no command/address, 32 bits per instruction*
 
-result: few hundred thousand instructions/sec, slow but fine for a game that waits for vblank
-
 ## GPU
 
-So there is not framebuffer. 640x480 x 6 bits is way more than the whole chip has. The pixel colour is from the eam position. And the frame counter and the register. Its 1 clock, and 1 flop to the the pins.
+So there is no framebuffer. 640x480 x 6 bits is way more memory than the whole chip has. Instead the pixel colour is worked out from the beam position, the frame counter and the registers. Its 1 clock, and then 1 flop to the pins.
 
-The VGA is 800 clock per line (with porches and sync). Consists of 500 lines approx.
+The VGA is 800 clocks per line (with porches and sync), and 525 lines.
 
-screen is split into square cells. The pixels is folded into distance from cell middle. The right half remains as is. The left half flips bits with \~. \~ instead of negative saves an adder per axis. The pattern is centered on half a pixel.
+The screen is split into square cells. Every pixel gets folded into its distance from the middle of its cell. The right half stays as is, the left half flips its bits with \~. Using \~ instead of a negative saves an adder per axis. It does mean the pattern is centered on half a pixel.
 
-The 8 pointed star is a square plus the same square turned 45 degrees. In star if the ax and ay are both less than or equal to r, or the ax plus ay is less than 1.375 times r. It should be sqrt(2). 1.375 = 1 +0.5 -⅛. Shifts and adds.
+The 8 pointed star is a square plus the same square turned 45 degrees. A pixel is in the star if ax and ay are both less than or equal to r, or if ax plus ay is less than 1.375 times r. It should really be sqrt(2), but 1.375 = 1 + 0.5 - ⅛, which is just shifts and adds.
 
-The octagon is the same two shapes with AND not OR. the outline is inside at r but not at r -3 equals 3 pixel line. There is no edge detection.
+The octagon is the same two shapes with AND instead of OR. The outline is the pixels that are inside at r but not at r - 3, so the line is 3 pixels wide. No edge detection needed.
 
-The patterns consist of a star cross, octagons, interlaced and diamonds. If u need descriptions of them all, im pretty sure i highlight them all in this writeup.
+The patterns are a star cross, octagons, interlaced and diamonds. If u need descriptions of them all, im pretty sure i went over them all in the [writeup](https://sheheryar.xyz/khatam-v/).
 
-The interlaced is the favourite. The 2nd star set uses opposite fold. It sits on cell corners with two patterns for a few inverters.
+The interlaced is my favourite. The 2nd set of stars uses the opposite fold, so it sits on the cell corners. Two patterns for the price of a few inverters.
 
-For breathing, star size is equal to the slow triangle wave from the frame counter after every few seconds. The shimmer is produced when 2 fill colours swap in diagonal bands. They move every half second (or 0.158 nanocenturies for my american audience).
+For breathing, the star size follows a slow triangle wave from the frame counter, so it grows and shrinks every few seconds. The shimmer is the 2 fill colours swapping in diagonal bands. They move every half second (or 0.158 nanocenturies for my american audience).
 
-Scrolling is offset added to beam position before all the maths. Starfall (my game) slowly scrolls sideways.
+Scrolling is an offset added to the beam position before all the maths. Starfall (my game) slowly scrolls sideways.
 
-There are 4 shape sprites (square, diamond, star and octagon). And the same distance maths form the sprite center.
+There are 4 shape sprites (square, diamond, star and octagon). They use the same distance maths, just from the sprite center.
 
 <img src="images/frames.png" width="800" alt="real Verilog not emulator. testbench read pins every clock, turned VGA back into colors. frame 19 to 159, ~2.7 s. stars breathing, lantern right then left, red bombs falling">
 
@@ -134,15 +132,15 @@ There are 4 shape sprites (square, diamond, star and octagon). And the same dist
 
 ## Sound
 
-Sound is from [audio.v](src/audio.v). there are 3 voices with 100 flops approx. with 1 pin. There is a prescaler after every 64 clocks. And the noise is a 15 bit [LFSR](https://en.wikipedia.org/wiki/Linear-feedback_shift_register). with [NES](https://www.nesdev.org/wiki/APU_Noise) long noise taps. And the period sets the step speed.
+Sound is from [audio.v](src/audio.v). There are 3 voices in around 100 flops, all on 1 pin. A prescaler ticks every 64 clocks. The noise is a 15 bit [LFSR](https://en.wikipedia.org/wiki/Linear-feedback_shift_register) with the [NES](https://www.nesdev.org/wiki/APU_Noise) long noise taps, and its period sets how fast it steps.
 
-I included 4 bit volume each, compared to the 6 bit counter it is PWN at a few 100 kHZ which is too high to hear. The RC filter is on pin also.
+Each voice has a 4 bit volume. The mix gets compared against a 6 bit counter, so its PWM at around 390 kHz, which is way too high to hear. An RC filter on the pin smooths it into sound.
 
-So the counter really takes period plus 1 ticks. NOTE() rounds down. They almost cancel which is imo a very lucky accident.
+So the counter actually takes period plus 1 ticks, and NOTE() rounds down. The two errors almost cancel out, which is imo a very lucky accident.
 
-<img src="images/wave_audio.png" width="800" alt="top: PWM pin per clock, high while counter below mix. volume 6 = 6 of 64 clocks, 390.6 kHz. bottom: after low pass, bass G2, measured 98.00 Hz, matches formula">
+<img src="images/wave_audio.png" width="800" alt="top: PWM pin per clock, high while counter below mix. volume 6 = 6 of 64 clocks, 390.6 kHz. bottom: after low pass, bass A2, measured 109.97 Hz, formula says 110.0">
 
-*top: PWM pin per clock, high while counter below mix. volume 6 = 6 of 64 clocks, 390.6 kHz. bottom: after low pass, bass G2, measured 98.00 Hz, matches formula*
+*top: PWM pin per clock, high while counter below mix. volume 6 = 6 of 64 clocks, 390.6 kHz. bottom: after low pass, bass A2, measured 109.97 Hz, formula says 110.0*
 
 ## Memory map
 
@@ -185,11 +183,9 @@ So these are the pins and what they serve as.
 
 ## Starfall
 
-So starfall is basically game where you catch falling stars with lanterns and avoid red octagons. Its written in around 200 lines of code. And its a couple of kilobytes (yes i like to say the full form).
+So starfall is basically a game where you catch falling stars with a lantern and avoid red octagons. Its around 200 lines of C. And its a couple of kilobytes (yes i like to say the full form).
 
-Every 10 stars ,you level up. With new patterns, new colours and faster stars. But you only have 3 lives.
-
-catch falling stars with lantern, avoid red octagons
+Every 10 stars, you level up, with new patterns, new colours and faster stars. But you only have 3 lives.
 
 ## Web player
 
@@ -197,37 +193,37 @@ u can play starfall without the chip, the FPGA or a simulator: **[play it in ur 
 
 its in [web/](web/), a JS emulator of the same chip. the cpu, the spi fetch timing, the gpu and the sound chip, all counted in 25 MHz clocks. the core grew out of my [chipper](https://github.com/hexa3/chipper) CHIP-8 emulator. its accurate enough that frame 100 in the browser has the stars and bombs in the same places as frame 99 from the real verilog testbench (the random seed comes from the beam position, so the timing has to be right).
 
-<img src="images/web-player.png" width="700" alt="The Khatam-V web player running Starfall: blue eight-pointed stars on white, a yellow falling star, a lantern at the bottom, and left, start and right buttons">
+<img src="images/web-player.png" width="700" alt="starfall in the web player. stars falling, the lantern at the bottom, left / start / right buttons">
 
 *starfall in the web player. arrow keys move, enter restarts after a game over. `make web` copies ur own game into it, or load any .bin on the page*
 
 ## ASIC Synthesis
 
-The CI uses [Librelane](https://librelane.readthedocs.io/) on the GF180. DRC passes with the router taking a few tries. The LVS and antenna passes. In the antenna, the router added diodes. All the 12 prechecks aso pass. And hold pass everywhere.
+The CI uses [Librelane](https://librelane.readthedocs.io/) on GF180. DRC passes, with the router taking a few tries. LVS and antenna pass too (the router added diodes for the antenna check). All 12 prechecks also pass, and hold passes everywhere.
 
 Setup passes at typical plus fast. But it fails at slow and hot.
 
-It is 4x2 tiles. Asically (get it, basically but asic) a long thin strip around 1.5mm wide. It is 71 percent full. Also its all over half a metre of wire (or 2.81 bananas for my american audience).
+It is 4x2 tiles. Asically (get it, basically but asic) a long thin strip around 1.5mm wide. It is 71 percent full. And theres over half a metre of wire in it (or 2.81 bananas for my american audience).
 
 For the power, its tens of milliwatts.
 
-At its typical room temp, it reaches 25 MHZ easily. With it reaching 35 MHz. The fast corner is better. At its slow corner, with slow transistors, and 125C with low V, it misses a lot and it comes more like 18 MHZ. as a desk chip its fine, but a slow hot chip? Maybe not.
+At typical (room temp), it makes 25 MHz easily, and could go up to around 35 MHz. The fast corner is even better. At the slow corner, with slow transistors, 125C and low V, it misses by a lot and comes out more like 18 MHz. As a chip on a desk its fine, but a slow hot chip? Maybe not.
 
 <img src="images/slack.png" width="800" alt="librelane STA summary after place and route. worst setup slack at 40 ns for all 9 corners, fast and typical positive, slow 12 to 15 ns negative">
 
-As u can see in the pic, the worst setup slack is at 40 ns. Fast is around 19.5ns. With the typical being from 10.6 ns to 12.4 ns. Slow is from -12 ns to -15 ns.
+As u can see in the pic (straight from the librelane run), this is the worst setup slack at a 40 ns clock. Fast is around 19.5 ns, typical is 10.6 ns to 12.4 ns, and slow is -12 ns to -15 ns.
 
-At its slowest path, the whole pixel calc in 1 clock. We have the line counter, scroll adder, fold. Also there are few ns per gate at slow corner, with weak buffers driving lots.
+The slowest path is the whole pixel calculation in 1 clock: the line counter, the scroll adder, the fold and the star maths. At the slow corner each gate takes a few ns, and weak buffers have to drive a lot.
 
-Theres some more things that are failing slow. Like the EXEC result path. And the RS2 operand path.
+Theres a few more paths that fail at slow. Like the EXEC result path, and the RS2 operand path.
 
 ## Design challenges / bugs
 
-Every module alone was easy. The hard bugs were introduced between modules. Some of these notably include spi timing, byte order, signals randomly going there and back in the same clock.
+Every module alone was easy. The hard bugs were between modules. Some of these notably include spi timing, byte order, and signals going there and back in the same clock.
 
-The first instruction was the first byte backwards (MSB first). When that was fixed, after the first couple bytes right, then rest was garbage. Delaying MISO made it worse, the real fix was reading MISO just before SCK falls, not when it rises.
+The first instruction came in with its bits backwards (SPI sends MSB first, and i read them the other way round). When that was fixed, the first couple bytes were right, then the rest was garbage. Delaying MISO made it worse, the real fix was reading MISO just before SCK falls, not when it rises.
 
-Then after that, the bytes were in the wrong oder. The jumps also broke everything. The CS was still low from streaming. The jump sent new command into running read. The CLOSE state fixed it.
+Then after that, the bytes were in the wrong order. The jumps also broke everything. CS was still low from streaming, so a jump sent its new command into a read that was still running. The CLOSE state fixed it.
 
 There were a lot more problems i ran into so plz <a href="mailto:hello@sheheryar.xyz">email</a> if you like reading horror.
 
